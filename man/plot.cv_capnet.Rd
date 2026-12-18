@@ -32,10 +32,10 @@ Three display modes depending on which arguments are supplied:
 errors across the full \eqn{\alpha\times\lambda} grid. Lighter fill =
 better rank. Useful for identifying the most promising region before
 inspecting slices.}
-\item{\code{alpha} specified}{Line plot of mean CV error (± 1 SE across
+\item{\code{alpha} specified}{Line plot of mean CV error (plus or minus 1 SE across
 folds) vs \eqn{\log\lambda} at the given \eqn{\alpha}. A dashed
 vertical line marks the best \eqn{\lambda}.}
-\item{\code{lambda} specified}{Line plot of mean CV error (± 1 SE) vs
+\item{\code{lambda} specified}{Line plot of mean CV error (plus or minus 1 SE) vs
 \eqn{\alpha} at the given \eqn{\lambda}.}
 }
 Supply at most one of \code{alpha} and \code{lambda}; both must be values
