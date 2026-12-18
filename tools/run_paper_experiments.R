@@ -17,7 +17,12 @@ record <- function(name, value) {
       "vignettes/paper/helpers.R", "vignettes/paper/experiments.R", "vignettes/paper/simulation.R", list.files("inst/extdata", full.names=TRUE))))),
     file.path(out, paste0(name, "-session.txt")))
 }
-for (name in c("finance", "wiki", "simulation", "runtime")) if (task %in% c(name,"all")) {
+experiments <- c("finance", "wiki", "simulation", "runtime")
+if (task == "all" && Sys.getenv("PAPER_REPLAY_RUNTIME") == "1") {
+  stopifnot(file.exists(file.path(out, "runtime.rds")))
+  experiments <- c("finance", "wiki", "simulation")
+}
+for (name in experiments) if (task %in% c(name,"all")) {
   message("Starting ", name, " at ", Sys.time())
   if (name == "simulation") source("vignettes/paper/simulation.R")
   fun <- get(paste0("paper_", name))
@@ -31,4 +36,5 @@ for (name in c("finance", "wiki", "simulation", "runtime")) if (task %in% c(name
         bad_stops=sum(!is.na(convergence) & convergence<0 & convergence != -1001), .groups="drop"))
   }
 }
+if (task == "simulation") source("vignettes/paper/export_simulation.R")
 if (task %in% c("export","all")) source("vignettes/paper/export_results.R")

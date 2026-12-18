@@ -17,17 +17,25 @@ direct <- vapply(seq_along(y),function(i) {
 stopifnot(isTRUE(all.equal(rolled$r2_roll,direct,tolerance=1e-12)),
   all(rolled$r2_roll<=1,na.rm=TRUE))
 cat("Rolling score: extreme-scale cancellation regression check passed.\n")
+args <- commandArgs(trailingOnly = TRUE)
+stopifnot(length(args) == 0L || identical(args, "simulation"))
 out <- "manuscript/results"
 sim <- readRDS(file.path(out,"simulation.rds"))
-stopifnot(nrow(sim$raw)==30L*2L*34L, all(is.finite(sim$raw$mse)),
-  identical(sort(unique(sim$raw$replication)),seq_len(30L)),
-  all(sim$summary$repetitions==30L),all(is.finite(sim$summary$mcse)),all(is.finite(sim$summary$paired_mcse)))
+paper_replications <- 10L
+stopifnot(identical(sim$config$repetitions, paper_replications),
+  setequal(sim$raw$scenario, c("homoskedastic", "mixture")),
+  nrow(sim$raw) == paper_replications * 2L * 34L,
+  all(is.finite(sim$raw$mse)),
+  identical(sort(unique(sim$raw$replication)), seq_len(paper_replications)),
+  all(sim$summary$repetitions == paper_replications),
+  all(is.finite(sim$summary$mcse)), all(is.finite(sim$summary$paired_mcse)))
 stopifnot(all((sim$raw |> group_by(replication,scenario) |>
   summarise(n_lambda=n_distinct(lambda),.groups="drop"))$n_lambda==1L))
 baselines <- sim$raw |> filter(gamma==0) |> group_by(replication,scenario) |>
   summarise(n_mse=n_distinct(mse),.groups="drop")
 stopifnot(all(baselines$n_mse==1L))
-cat("Simulation: 30 paired replications in both scenarios; shared lambda and baseline verified.\n")
+cat("Simulation: 10 paired replications in both scenarios; shared lambda and baseline verified.\n")
+if (identical(args, "simulation")) quit(save = "no")
 for(name in c("finance","wiki")) {
   fit <- readRDS(file.path(out,paste0(name,".rds")))
   date_col <- if(name=="finance") "X" else "date"
