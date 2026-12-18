@@ -1,0 +1,24 @@
+Dear Editors,
+
+Please consider our manuscript, “capnet: Contribution-Capped Regularization
+for Elastic Net Models in R,” as a regular software article for the Journal
+of Statistical Software.
+
+capnet is a GPL-licensed R package available on CRAN. It implements fitting,
+validation, sequential refitting, and diagnostics for generalized linear
+models with feature-contribution ceilings assessed on a user-supplied
+evaluation matrix. The manuscript explains the implementation and relates it
+to glmnet and general-purpose convex modeling in CVXR and CVXPY. It then
+illustrates the workflow with equity-return and Wikipedia pageview data.
+
+The submission includes the package source and replication materials with
+code, data, a single entry point for running the analyses, and a rendered
+report of the replication results. Hull Tactical
+provided a data release for the finance application. Coauthor Petri Fast is
+affiliated with Hull Tactical, as shown in the manuscript.
+
+Thank you for considering our submission.
+
+Harry He, corresponding author
+University of California, San Diego
+zih028@ucsd.edu

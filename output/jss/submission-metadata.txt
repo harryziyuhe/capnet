@@ -1,0 +1,12 @@
+Title
+capnet: Contribution-Capped Regularization for Elastic Net Models in R
+
+Authors in manuscript order
+Harry He | University of California, San Diego | corresponding author | zih028@ucsd.edu
+Petri Fast | Hull Tactical
+
+Abstract
+In predictive regression, an extreme predictor value can make a large contribution to the linear predictor even when its coefficient has been shrunk. The capnet package for R fits generalized linear models with an elastic net penalty and an additional penalty on feature contributions that exceed specified ceilings. The contribution penalty can be evaluated on a separate set of covariate values, such as stress scenarios or predictors available at forecast time. The package supports Gaussian, binomial, Poisson, and Gamma models and provides tools for tuning, sequential refitting, and diagnosing ceiling exceedances. A simulation with noisy predictors and applications to equity-return and Wikipedia pageview forecasts illustrate how fitting with contribution ceilings affects prediction error and redistributes contributions across features.
+
+Keywords
+regularization, penalized regression, elastic net, R
