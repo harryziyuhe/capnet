@@ -18,18 +18,18 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Title & Authors
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\title{\pkg{capnet}: Contribution-Capped Regularization for Elastic Net Models in R}
+\title{\pkg{capnet}: Contribution-Capped Regularization for Elastic Net Models in \proglang{R}}
 
 \author{Harry He\\University of California, San Diego
-   \And Petri Fast\\ Hull Tactical Asset Allocation
+   \And Petri Fast\\ Hull Tactical
    \\}
 
 \Plainauthor{Harry He, Petri Fast}
-\Plaintitle{\pkg{capnet}: Contribution-Capped Regularization for Elastic Net Models in R}
+\Plaintitle{capnet: Contribution-Capped Regularization for Elastic Net Models in R}
 \Shorttitle{\pkg{capnet}: Contribution-Capped Regularization}
 
 \Abstract{
-    \pkg{capnet} is an \proglang{R} package for generalized linear models (GLMs) with contribution-capped regularization. The method supplements the elastic net with a penalty on feature contributions that exceed user-specified ceilings. An evaluation matrix, which may differ from the training design matrix, identifies the covariate realizations on which these contributions are assessed. This formulation addresses settings in which extreme covariate values can dominate predictions despite coefficient shrinkage. We derive the penalty and its gradient, describe estimation and sequential prediction workflows, and illustrate the method in a simulation, a Gaussian market-timing application, and a Poisson web-traffic forecasting application. In these examples, contribution penalties can improve out-of-sample performance relative to uncapped and post-fit capped models. More broadly, the paper provides a worked recipe for incorporating application-specific penalties into regression: define the behavior to be discouraged, express it as a penalty, and integrate that penalty into estimation.
+    In predictive regression, an extreme predictor value can make a large contribution to the linear predictor even when its coefficient has been shrunk. The \pkg{capnet} package for \proglang{R} fits generalized linear models with an elastic net penalty and an additional penalty on feature contributions that exceed specified ceilings. The contribution penalty can be evaluated on a separate set of covariate values, such as stress scenarios or predictors available at forecast time. The package supports Gaussian, binomial, Poisson, and Gamma models and provides tools for tuning, sequential refitting, and diagnosing ceiling exceedances. A simulation with noisy predictors and applications to equity-return and Wikipedia pageview forecasts illustrate how fitting with contribution ceilings affects prediction error and redistributes contributions across features.
 }
 
 \Keywords{regularization, penalized regression, elastic net, R}
@@ -48,47 +48,47 @@
 
 \section{Introduction}
 
-In many predictive applications, model behavior depends on both coefficient magnitude and the realized contribution of each feature to the linear predictor. Extreme covariate values can allow a few features to dominate predictions, creating sensitivity to rare events or conflicting with preferences about how much a prediction should depend on any one signal. This issue is especially salient when covariates are skewed or heavy-tailed, or when models are evaluated in stress scenarios that are poorly represented in the training sample. Classical penalties such as ridge regression \citep{hoerl1970}, the lasso \citep{tibshirani1996}, and the elastic net \citep{zou2005} shrink coefficients, but they do not directly target the contributions realized at particular covariate values. Robust regression, response-distribution choices, and transformations address other sources of instability; their usual formulations do not specify how large an individual feature's contribution may be.
+In many predictive applications, model behavior depends on both coefficient magnitude and the realized contribution of each feature to the linear predictor. Extreme covariate values can allow a few features to dominate predictions, creating sensitivity to rare events or conflicting with preferences about how much a prediction should depend on any one signal. This issue is especially salient when covariates are skewed or heavy-tailed, or when models are evaluated in stress scenarios that are poorly represented in the training sample. Classical penalties such as ridge regression \citep{hoerl1970}, the lasso \citep{tibshirani1996}, and the elastic net \citep{zou2005} shrink coefficients, but they do not directly target the contributions realized at particular covariate values. This leaves a distinct question for the analyst: how much should a single feature be allowed to contribute when it takes an unusual value?
 
-Quantitative finance provides one motivation. A return forecast may feed a position-sizing rule, so a tail observation in one predictor can make a downstream decision unusually dependent on that signal. Risk managers can impose position limits or exposure budgets, but it can also be useful to discourage signal dominance while estimating the forecasting model. Related concerns arise in credit scoring, epidemiology, and web or network traffic forecasting, where unusual covariate values may appear at prediction time and where the cost of an extreme forecast can differ from the cost of an ordinary error. The appropriate ceiling is application-specific: an extreme contribution may be useful information in one setting and an unwanted sensitivity in another.
+Quantitative finance provides one motivation. A return forecast may feed a position-sizing rule, so a tail observation in one predictor can make a downstream decision unusually dependent on that signal. Risk managers can impose position limits or exposure budgets, but it can also be useful to discourage signal dominance while estimating the forecasting model. Related concerns arise in credit scoring, epidemiology, and web or network traffic forecasting, where unusual covariate values may appear at prediction time and where the cost of an extreme forecast can differ from the cost of an ordinary error. In a Poisson model of web traffic, for example, a contribution of $c$ on the log scale multiplies the predicted mean by $\exp(c)$. The appropriate ceiling depends on the application and on whether a large covariate value is likely to carry useful information.
 
-This paper introduces \pkg{capnet}, a penalized regression framework and accompanying \proglang{R} package that supplements the elastic net with a penalty on large feature contributions. The elastic net combines the sparsity-inducing $\ell_1$ penalty with the $\ell_2$ penalty used in ridge regression \citep{zou2005}. Contribution caps add a separate target: the magnitude of $Z_{ij}\beta_j$, the contribution of feature $j$ at evaluation covariate row $i$. The evaluation matrix $Z$ may differ from the training design matrix. It can represent training observations, specified stress scenarios, or covariate values available when a forecast is made. A finite penalty makes ceilings soft rather than guaranteed bounds; the goal is to let estimation balance predictive fit against the cost of excessive contributions in the selected evaluation environment.
+This paper describes \pkg{capnet}, an \proglang{R} package that supplements the elastic net with a penalty on large feature contributions. The elastic net combines the sparsity-inducing $\ell_1$ penalty with the $\ell_2$ penalty used in ridge regression \citep{zou2005}. Contribution caps target the magnitude of $Z_{ij}\beta_j$, the contribution of feature $j$ at evaluation covariate row $i$. The evaluation matrix $Z$ may differ from the training design matrix. It can represent training observations, specified stress scenarios, or covariate values available when a forecast is made. A finite penalty lets estimation balance predictive fit against the cost of exceeding those ceilings.
 
-The formulation applies to generalized linear models (GLMs), where contributions enter the linear predictor but have different interpretations under different links. A contribution is additive for a Gaussian identity-link mean, whereas it changes log-odds in a logistic model or the log-mean in a Poisson model. The supported losses and contribution penalty yield a convex objective. The \pkg{capnet} package provides model fitting, cross-validation, contribution diagnostics, and sequential estimation, using quasi-Newton methods for unconstrained coefficient fits and a projected solver when coefficient bounds are supplied.
+The formulation applies to generalized linear models (GLMs), where contributions enter the linear predictor but have different interpretations under different links. A contribution is additive for a Gaussian identity-link mean, whereas it changes log-odds in a logistic model or the log-mean in a Poisson model. The supported losses and contribution penalty yield a convex objective for Gaussian, binomial, Poisson, and Gamma regression. The \pkg{capnet} package provides model fitting, cross-validation, contribution diagnostics, and sequential estimation, using quasi-Newton methods for unconstrained coefficient fits and a projected solver when coefficient bounds are supplied.
 
-The contribution is conceptual as well as computational. Coefficient regularization controls parameter magnitude, while contribution regularization evaluates how the fitted coefficients behave at specified covariate values. Estimating with the contribution penalty can change several coefficients at once; clipping contributions after fitting cannot make that adjustment. We illustrate this distinction with a repeated simulation and two empirical applications. These examples examine prediction error and feature contributions, not universal robustness guarantees or the outcome of a specified portfolio strategy. The paper also serves as a worked recipe for expressing an application-specific modeling preference as a penalty and checking its empirical trade-off; other penalties would require their own derivations and validation.
+The package lets users examine how a contribution ceiling affects a fitted model and its predictions. Estimating with the contribution penalty can change several coefficients at once. This matters when predictors carry overlapping information and limiting the contribution from one predictor changes how the model uses the others. We illustrate this distinction with a repeated simulation and two empirical applications. The examples show how to choose ceilings in contribution units, fit the model, and examine the resulting trade-off in prediction error and the composition of the forecast.
 
-The remainder of this article is organized as follows. Section~\ref{sec:motivate} motivates contribution control and reviews related methods. Section~\ref{sec:framework} defines the objective and optimization procedure. Section~\ref{sec:software} presents the software interface and optimization strategy used in the \pkg{capnet} package. Section~\ref{sec:examples} reports the finance and web-traffic applications. Section~\ref{sec:conclusion} concludes with a discussion of limitations and directions for future research.
+The remainder of this article is organized as follows. Section~\ref{sec:motivate} motivates contribution control, reviews related approaches, and presents the simulation. Section~\ref{sec:framework} defines the objective and optimization procedure. Section~\ref{sec:software} presents the software interface and optimization strategy used in the \pkg{capnet} package. Section~\ref{sec:examples} reports the finance and web-traffic applications. Section~\ref{sec:conclusion} concludes with a discussion of limitations and directions for future research.
 
 \section{Motivations}\label{sec:motivate}
 
-\subsection{Why Control Feature COntributions?}
+\subsection{Why control feature contributions?}
 
-Contribution caps are motivated by predictive settings in which a small number of features can exert disproportionate influence on fitted values, particularly when observations fall in the tails of the covariate distribution. These tail-region observations may be rare but substantively important, and they can induce unstable predictions when individual feature contributions become large. Consider a predictive task governed by the data-generating process where covariates $X_1, \ldots, X_p$ jointly determine the response $Y$.
+Contribution caps are motivated by predictive settings in which a small number of features can exert disproportionate influence on fitted values, particularly when observations fall in the tails of the covariate distribution. These observations may be rare in the training data yet substantively important. Examples include periods of market stress in finance, extreme environmental conditions in climate modeling, and unusual risk profiles in insurance or credit scoring. A model that behaves well on typical training rows can still yield a forecast dominated by one feature when that feature takes a value seldom seen in training.
 
-Under the classical linear-model assumptions, including a full-rank design and exogenous, uncorrelated errors with constant variance, ordinary least squares (OLS) is the best linear unbiased estimator. Penalization is not required for that result, and a large realized contribution may represent genuine signal. In practice, multicollinearity, high-dimensionality, or model misspecification can motivate $\ell_1$ and $\ell_2$ regularization to stabilize estimation. The contribution penalty addresses a further, application-specific concern about model behavior at selected covariate values.
+Under the classical linear-model assumptions, ordinary least squares is the best linear unbiased estimator. The desirability of a large realized contribution is a separate question, even when the underlying coefficient is estimated well. In practice, multicollinearity and high dimensionality can motivate $\ell_1$ and $\ell_2$ regularization to stabilize estimation. Contribution regularization addresses the additional, application-specific question of how the fitted coefficients behave at selected covariate values. The simulation below explores this distinction by comparing settings in which the predictors usually track the signal with settings in which large measurement errors are more common at evaluation time.
 
-In many applications, covariates are skewed or exhibit unusually frequent extremes, so prediction may encounter observations in the tails of their distributions. These observations can be rare in the training data yet substantively important, generating abrupt spikes in realized feature contributions. Examples include periods of market stress in finance, extreme environmental conditions in climate modeling, and rare risk profiles in insurance or credit scoring. An extreme covariate realization can induce a large contribution $X_{ij}\beta_j$ even when its coefficient has been shrunk. A model may therefore appear well behaved on typical training rows but produce a prediction dominated by one feature on an evaluation row. Traditional coefficient regularization reduces this risk indirectly; it does not target a specified contribution ceiling for that row.
+A related literature models heavy-tailed response distributions using transformations, alternative conditional distributions, or spliced models \citep{shi2014,gan2018}. These approaches are useful when the goal is to capture features of the conditional distribution of the response, including its tails. A contribution ceiling concerns how the predictors enter the linear predictor at a chosen observation. For example, a model can have a suitable response distribution and still put more weight on a single predictor in a stress scenario than the analyst considers appropriate.
 
-A substantial literature on fat-tailed data addresses related issues by modeling unusual response distributions. Approaches include response transformations, Gamma or inverse Gaussian models for positive responses, quantile regression, mixtures, and spliced distributions \citep{shi2014,gan2018}. These methods can improve modeling of the conditional distribution of $Y$. Their usual formulations do not specify a ceiling for an individual feature's contribution to the linear predictor, so a response-model choice alone need not prevent a large covariate realization from dominating a fitted value.
+\subsection{Other approaches to extreme covariates}
 
-\subsection{Other Approaches to Extreme Covariates}
+Preprocessing techniques such as logarithmic, power, or rank-based transformations, as well as winsorization and trimming, are commonly used to reduce the influence of extreme covariate values. They can improve numerical stability, but the choice of transformation or truncation threshold affects the scale and interpretation of the features. For example, winsorizing a signal can be appropriate when values outside a plausible range are likely to be artifacts. It can also suppress genuine variation in the same range. Even with a fixed threshold for the input, the resulting contribution depends on its fitted coefficient.
 
-Practitioners have proposed a variety of strategies to mitigate the effects of heavy-tailed covariates in regression models. These approaches include preprocessing techniques such as transformations and winsorization, robust regression and leverage-based methods, and post-hoc modifications to fitted values. While each of these methods addresses certain aspects of instability induced by extreme covariate realizations, they do so indirectly and do not provide explicit control over realized feature contributions to the linear predictor.
+Robust regression techniques reduce the influence of atypical training observations. Downweighting large residuals alone can leave a high-leverage observation influential when its residual is small. The robust quasi-likelihood approach of \citet{cantoni2001}, implemented in \pkg{robGLM1} \citep{cantoni2004}, can account for both residual size and leverage. A contribution penalty can also be active at an evaluation row that played no role in estimating the likelihood. Its target is the contribution of a particular feature at that row.
 
-Preprocessing techniques such as logarithmic, power, or rank-based transformations, as well as winsorization and trimming, are commonly used to compress the tails of covariate distributions prior to model fitting. These methods can reduce the influence of extreme covariate values and improve numerical stability. However, they require choices of transformation or truncation thresholds and can alter the scale and interpretation of covariates. A fixed rule can also be applied to new rows, but it does not jointly choose coefficients to balance predictive fit against feature-specific contribution ceilings.
+Methods for distributional change address another aspect of the prediction problem. Importance-weighted cross-validation can account for changes in the covariate distribution when the conditional response distribution is stable \citep{sugiyama2007}. Distributionally robust optimization evaluates expected loss under the worst distribution in a specified set \citep{rahimian2022}. Both approaches concern predictive performance under distributions of interest. A contribution penalty can be applied to a handful of specified stress scenarios for which the analyst has no estimate of their future frequency.
 
-Robust regression techniques, including residual-based M-estimators, reduce the influence of observations with large errors \citep{huber1973}. Residual downweighting alone need not address a high-leverage covariate row with a small residual, though leverage-aware methods can. Distributionally robust optimization (DRO) instead minimizes worst-case risk over a specified neighborhood of plausible data-generating distributions \citep{bental2009}. These approaches target observation-level influence or aggregate predictive risk. Their standard objectives do not directly regulate individual products $X_{ij}\beta_j$, although they can be adapted or combined with contribution control when the application calls for it.
+Another strategy imposes limits on contributions after model estimation. Post-fit clipping enforces the chosen ceilings on the clipped values and can be applied without a second optimization. The coefficients, the intercept, and the other contributions on the row remain as fitted. A soft penalty in estimation allows coefficients to adjust jointly while assigning a finite cost to each exceedance. The empirical comparisons below examine the predictive consequences of these choices.
 
-Another strategy imposes limits on contributions or fitted values after model estimation. Post-fit clipping can enforce a hard limit on the quantities it clips, but the coefficients were estimated without that limit. It cannot adjust other coefficients to compensate for a clipped contribution. A contribution penalty instead allows coefficients to change jointly during estimation, while accepting that its ceilings are soft. The empirical comparisons below examine the predictive consequences of these distinct choices.
+\subsection{Related software}\label{sec:alternatives}
 
-In addition to these methodological approaches, several software packages provide penalized or constrained generalized linear model fitting. The \pkg{glmnet} package \citep{friedman2010} implements efficient algorithms for $\ell_1$- and $\ell_2$-regularized GLMs, but regularization acts only on the coefficient vector and does not constrain realized feature contributions. Packages such as \pkg{mgcv} \citep{wood2017} impose smoothness or shape constraints on functional relationships, while bias-reduction methods such as \pkg{brglm2} \citep{kosmidis2019} address small-sample bias and separation issues. Although these tools provide valuable forms of regularization and stabilization, they do not offer mechanisms for directly bounding the influence of individual features.
+\pkg{glmnet} implements coordinate descent for elastic net paths and cross-validation \citep{friedman2010}. We use it to select the coefficient penalty in the simulation and the finance case study. The \proglang{Python} package \pkg{glum} also supports elastic net GLMs, cross-validation, and coefficient bounds, and accepts general linear inequalities \citep{glum2026}. These packages provide a direct route to a hard contribution limit when the evaluation matrix $Z$ is fixed. For feature $j$ and positive row multipliers $w_i$, requiring $|w_iZ_{ij}\beta_j|\leq L_j$ on every row is equivalent to imposing $|\beta_j|\leq L_j/\max_i|w_iZ_{ij}|$ whenever the denominator is positive. A single extreme row can therefore determine the coefficient bound that applies throughout the fit. The soft penalty used in \pkg{capnet} instead accumulates a squared cost across the rows that exceed the ceiling. This distinction guides the choice between an inviolable limit on known scenarios and a preference that can be traded against goodness of fit.
 
-Taken together, these approaches target different components of model instability: preprocessing changes covariates, robust regression changes the role of observations in estimation, and DRO addresses uncertainty about the data-generating distribution. Feature-level contribution control poses a different question: what cost should be assigned when a selected covariate value gives one feature an unusually large role in the prediction?
+General-purpose convex modeling libraries, including \pkg{CVXR} in \proglang{R} and \pkg{CVXPY} in \proglang{Python}, can express the same contribution-penalized objective \citep{fu2020cvxr,diamond2016cvxpy}. For example, a nonnegative slack for each evaluation row and feature can be bounded below by both $w_iZ_{ij}\beta_j-L_j$ and $-w_iZ_{ij}\beta_j-L_j$. The contribution penalty is the sum of the squared slacks with weights $1/(mw_i^2)$, where $m$ is the number of evaluation rows. A modeling library lets the analyst add other convex terms or constraints and choose among compatible solvers. That flexibility is useful when the application imposes requirements beyond feature ceilings. It also leaves the analyst to assemble the model-fitting and prediction workflow.
 
-Contribution caps address this question by adding a penalty for large realized products $Z_{ij}\beta_j$ during optimization. The GLM loss still uses the training observations, while the evaluation matrix $Z$ identifies the covariate values at which contribution size matters. Setting $Z$ to selected stress scenarios or to covariates available at a forecast origin incorporates those considerations without fitting a separate coefficient vector for each regime. A finite penalty discourages exceedances; it does not guarantee a bound on $Z$, much less on covariate values absent from $Z$. The same coefficient vector applies across the selected scenarios, with its estimation reflecting the specified trade-off between fit and contribution size.
+\pkg{capnet} evaluates the contribution penalty and its gradient directly in terms of the coefficients. Its fitting interface takes the evaluation rows and feature ceilings as inputs, and its methods report fitted coefficients, predictions, and contribution exceedances. It also handles the bookkeeping needed to refit across successive evaluation slices. A conventional elastic net implementation remains a natural choice when only coefficient regularization is required, while a convex modeling library can be preferable when the application needs constraints beyond the coefficient bounds supported in \pkg{capnet}. The computational comparisons in the finance example concern the reported backtest workflows (Section~\ref{sec:examples-finance}).
 
-\subsection{Illustrative Simulation}
+\subsection{Illustrative simulation}
 
 We use a repeated simulation to examine contribution control when observed covariates are noisy proxies for latent signals. Each of 10 independent replications has 400 training and 100 test observations with eight predictors. Latent rows follow $X_i^*\sim N(0,\Sigma)$, where $\Sigma_{jk}=0.5^{|j-k|}$, and
 \[
@@ -107,7 +107,7 @@ B_j=\max\left\{|b_j^{\rm uni}|q_{0.95}(|X_{\cdot j}|),\;0.05s_y\right\},
 \]
 where the quantile and response standard deviation use training observations only. This calibration expresses ceilings in contribution units and avoids nearly zero ceilings for features with weak univariate associations. We cross $\kappa\in\{0.5,1,2,4\}$ with $\gamma\in\{0.1,1,10,100\}$. The baseline sets $\gamma=0$.
 
-Joint evaluation fits one model using all test covariate rows in the penalty, assuming those covariates are available together. Walk-forward evaluation instead re-optimizes on each test row with the historical training sample held fixed. Neither scheme uses test responses in fitting or ceiling calibration. Tables~\ref{tab:simulate_full} and~\ref{tab:simulate_walk} report mean test MSE across the 10 mixture-scenario replications. The homoskedastic-control results and replication-level details are in \path{vignettes/paper/example_simulation.Rmd}.
+Joint evaluation fits one model using all test covariate rows in the penalty, assuming those covariates are available together. Walk-forward evaluation instead re-optimizes on each test row with the historical training sample held fixed. Neither scheme uses test responses in fitting or ceiling calibration. Tables~\ref{tab:simulate_full} and~\ref{tab:simulate_walk} report mean test MSE across the 10 mixture-scenario replications. The replication materials include the homoskedastic-control results and the results for each replication (Section~\ref{sec:reproducibility}).
 
 \begin{table}[ht]
     \centering
@@ -131,9 +131,9 @@ The benefit depends on the amount of capping. Very tight ceilings can discard us
 
 The two applications extend this comparison to observed data. Section~\ref{sec:examples-finance} studies equity-return forecasts, where signal dominance can affect trading decisions. Section~\ref{sec:examples-web} studies next-day pageviews using a Poisson log-link model, where feature contributions act on the log-mean scale.
 
-\section{The Contribution-Cap Framework}\label{sec:framework}
+\section{The contribution-cap framework}\label{sec:framework}
 
-\subsection{Model Setup}
+\subsection{Model setup}
 
 Let $y\in\mathbb{R}^n$ denote the response vector and $X\in\mathbb{R}^{n\times p}$ the training design matrix. Row $i$ is $X_i^\top$, and $\beta\in\mathbb{R}^p$ contains the slope coefficients. With intercept $\beta_0$, the linear predictor and conditional mean are
 \begin{equation}
@@ -153,7 +153,7 @@ y_i e^{-\eta_i}+\eta_i, & \text{Gamma, log link}.
 \end{equation}
 Constants independent of the parameters are omitted, and the Gamma shape is fixed at one for the loss normalization. The first three links are canonical; the Gamma log link is not canonical but still yields a convex loss for positive responses. All losses are averaged over the training observations. The intercept is fitted by default and is excluded from both coefficient and contribution penalties.
 
-\subsection{Contribution Caps}
+\subsection{Contribution caps}
 
 For evaluation observation $i$ and feature $j$, the realized contribution to the linear predictor is $Z_{ij}\beta_j$. A contribution ceiling $L_j\geq0$ specifies the desired upper limit on its magnitude. The target inequality $|Z_{ij}\beta_j|\leq L_j$ is encouraged by a penalty rather than imposed as a hard constraint.
 
@@ -190,7 +190,7 @@ The penalty is zero within the ceilings and grows quadratically with exceedances
 
 Ceilings are expressed on the linear-predictor scale. In Gaussian regression, a feature contributes additively to the mean. In logistic regression, it contributes to log-odds; in Poisson and Gamma regression, it contributes to the log-mean. If a contribution satisfies its ceiling, its odds or mean multiplier lies within $[e^{-L_j},e^{L_j}]$ for the default $w_i=1$. A soft penalty encourages this range but does not guarantee it. Nor does a feature-level ceiling directly bound the total prediction or a feature's share of that prediction.
 
-\subsection{Penalized Estimation}
+\subsection{Penalized estimation}
 
 The estimator minimizes a loss with separate coefficient and contribution penalties:
 \begin{equation}
@@ -242,7 +242,7 @@ Absolute values, signs, positive parts, and $\odot$ operate element-wise. With s
 
 For dense matrices, evaluating the cap penalty and its gradient costs $O(mp)$ per iteration. Changing $Z$ affects this computation but does not alter the likelihood data $(X,y)$.
 
-\section{Software Implementation and Example Usage}\label{sec:software}
+\section{Software implementation and example usage}\label{sec:software}
 
 \begin{table}[h]
     \centering
@@ -263,17 +263,18 @@ For dense matrices, evaluating the cap penalty and its gradient costs $O(mp)$ pe
     \label{tab:capnet-functions}
 \end{table}
 
-This section illustrates model fitting, sequential prediction, and diagnostics. We begin with Gaussian regression and then show how the same interface supports other families. The package can be installed from its GitHub repository and loaded as follows:
+This section illustrates model fitting, sequential prediction, and diagnostics. We begin with Gaussian regression and then show how the same interface supports other families. Version 0.4.1 of \pkg{capnet} is available from the Comprehensive \proglang{R} Archive Network (CRAN) \citep{capnet2026}. To install and load the package, use the following commands.
 
 \begin{Code}
-    R> remotes::install_github("harryziyuhe/capnet")
+    R> install.packages("capnet")
     R> library("capnet")
 \end{Code}
 
-We generate a small simulated dataset containing a training design matrix, response vector, contribution ceilings, and evaluation matrix using \code{simulate_capnet_data()}. Printed coefficients and predictions below illustrate one simulation draw; fresh calls can produce different numerical values.
+We generate a small simulated dataset containing a training design matrix, response vector, contribution ceilings, and evaluation matrix using \code{simulate_capnet_data()}. We set the random seed so that the examples can be reproduced.
 
 \begin{Code}
-    R> data <- simulate_capnet_data(n=100, p=10, m=20)
+    R> set.seed(123)
+    R> data <- simulate_capnet_data(n = 100, p = 10, m = 20)
     R> X <- data$X
     R> y <- data$y
     R> L <- data$L
@@ -285,23 +286,18 @@ Table~\ref{tab:capnet-functions} summarizes the main functions. The estimation i
 By default, \code{capnet()} fits Gaussian regression with an intercept, uses the training matrix for cap assessment, and applies no penalties or finite coefficient bounds. The following examples add coefficient penalties, contribution penalties, a separate evaluation matrix, and coefficient bounds in turn.
 
 \begin{Code}
-    # Unpenalized Gaussian regression
     R> fit1 <- capnet(X, y, L)
     
-    # Elastic net penalties without contribution regularization
     R> alpha <- 0.5
     R> lambda <- 0.1
     R> fit2 <- capnet(X, y, L, alpha = alpha, lambda = lambda)
     
-    # Adding contribution cap penalties, evaluated on training design matrix
     R> gamma <- 1
     R> fit3 <- capnet(X, y, L, alpha = alpha, lambda = lambda, gamma = gamma)
     
-    # Evaluating capnet on evaluation matrix
     R> fit4 <- capnet(X, y, L, z = Z, alpha = alpha, lambda = lambda,
     +    gamma = gamma)
 
-    # Adding box constraints
     R> upper.limits <- c(rep(Inf, 5), rep(0, 5))
     R> lower.limits <- c(rep(0, 5), rep(-Inf, 5))
     R> fit5 <- capnet(X, y, L, z = Z, alpha = alpha, lambda = lambda,
@@ -314,35 +310,14 @@ The function returns an \code{S3} object with \code{coef()} and \code{predict()}
 \begin{CodeInput}
     R> coef(fit4)
 \end{CodeInput}
-\begin{CodeOutput}
-                       beta
-    (Intercept) -0.05720578
-    X1           0.53025024
-    X2           0.63824512
-    X3          -0.03889608
-    X4           0.00000000
-    X5           0.03112020
-    X6           1.13250268
-    X7           0.50538059
-    X8           0.00000000
-    X9          -1.10644839
-    X10         -1.21115666
-\end{CodeOutput}
+\VerbatimInput{examples/gaussian-coefficients.txt}
 \end{CodeChunk}
 
 \begin{CodeChunk}
 \begin{CodeInput}
     R> predict(fit4, newdata = tail(Z))
 \end{CodeInput}
-\begin{CodeOutput}
-                [,1]
-    [15,]  2.1041575
-    [16,]  0.9290967
-    [17,]  0.1437674
-    [18,] -2.3174779
-    [19,]  1.3765766
-    [20,] -0.1767040
-\end{CodeOutput}
+\VerbatimInput{examples/gaussian-predictions.txt}
 \end{CodeChunk}
 
 The \code{coef_path()} function fits models along a sequence of values for one hyperparameter. Its \code{plot()} method displays the resulting coefficient paths (Figure~\ref{fig:paths}).
@@ -385,59 +360,33 @@ The function returns an \code{S3} object whose \code{coef()} and \code{predict()
 \begin{CodeInput}
     R> head(coef(walk_fit))
 \end{CodeInput}
-\begin{CodeOutput}
-           intercept        X1        X2          X3 X4         X5
-    [1,] -0.07047461 0.6203763 0.7563285 -0.08047913  0 0.01800183
-    [2,] -0.09153409 0.6037844 0.7180232 -0.06382017  0 0.01934836
-    [3,] -0.05254179 0.6097950 0.7376883 -0.04832314  0 0.00000000
-    [4,] -0.05254271 0.6097953 0.7377003 -0.04832469  0 0.00000000
-    [5,] -0.07482062 0.6068926 0.7258060 -0.05658927  0 0.00000000
-    [6,] -0.05254294 0.6098016 0.7376902 -0.04832610  0 0.00000000
-               X6        X7 X8         X9       X10
-    [1,] 1.242545 0.5690677  0 -0.9694837 -1.652279
-    [2,] 1.002682 0.5321304  0 -1.1708777 -1.608608
-    [3,] 1.263657 0.5305006  0 -1.1949566 -1.630795
-    [4,] 1.263657 0.5305081  0 -1.1949460 -1.630793
-    [5,] 1.110059 0.5308484  0 -1.1823201 -1.617987
-    [6,] 1.263648 0.5305024  0 -1.1949604 -1.630791
-\end{CodeOutput}
+\VerbatimInput{examples/walk-coefficients.txt}
 \end{CodeChunk}
 
 \begin{CodeChunk}
 \begin{CodeInput}
     R> tail(predict(walk_fit))
 \end{CodeInput}
-\begin{CodeOutput}
-          prediction
-    [15,]  2.2926733
-    [16,]  1.0059150
-    [17,]  0.6346855
-    [18,] -2.5749058
-    [19,]  1.7305288
-    [20,] -0.4447764
-\end{CodeOutput}
+\VerbatimInput{examples/walk-predictions.txt}
 \end{CodeChunk}
 
-The \code{cv_capnet()} function searches a grid of $\lambda$ and $\alpha$ values, individually or jointly, using cross-validation. The contribution strength $\gamma$ is fixed within each call; users can compare separate calls to evaluate different values. Available metrics include MSE, out-of-sample $R^2$, logarithmic loss, Brier score, and deviance. The default random K-fold split is appropriate for exchangeable observations. Forecasting applications require a validation procedure that respects time order, with preprocessing and tuning restricted to information available at each forecast origin.
+The \code{cv_capnet()} function searches a grid of $\lambda$ and $\alpha$ values, individually or jointly, using cross-validation. The contribution strength $\gamma$ is fixed within each call; users can compare separate calls to evaluate different values. Available metrics include MSE, out-of-sample $R^2$, logarithmic loss, Brier score, and deviance. The default random K-fold split is appropriate for exchangeable observations. Forecasting applications require a validation procedure that respects time order, with preprocessing and tuning restricted to information available at each forecast origin. The three calls below illustrate random five-fold splits, user-specified splits, and a search over $\lambda$ at fixed $\alpha$.
 
 \begin{figure}[h]
     \centering
     \includegraphics[width=0.75\linewidth]{figs/lambda_cv.png}
-    \caption{Cross-validation mean-squared error (MSE) of the \pkg{capnet} model evaluated over a sequence of $\lambda$ values on the simulated dataset. Points represent average validation error across folds, and vertical bars denote variability across folds. The dashed vertical line indicates the selected $\lambda$ minimizing cross-validation error ($\log(\lambda)\approx-3.8$), illustrating the standard model selection procedure implemented in \code{cv\_capnet}.}
+    \caption{Cross-validation mean-squared error (MSE) of the \pkg{capnet} model evaluated over a sequence of $\lambda$ values on the simulated dataset. Points represent average validation error across folds, and vertical bars denote variability across folds. The dashed vertical line indicates the selected $\lambda$ minimizing cross-validation error, illustrating the standard model selection procedure implemented in \code{cv\_capnet}.}
     \label{fig:cv_lambda}
 \end{figure}
 
 \begin{Code}
     R> gamma <- 0.05
     
-    # K-fold grid-search cross-validate on lambda and alpha
     R> cv_fit1 <- cv_capnet(X, y, gamma, L, K = 5)
 
-    # User-specified cross-validation splits
     R> split_id <- rep(1:5, each = 20)
     R> cv_fit2 <- cv_capnet(X, y, gamma, L, splits = split_id)
 
-    # Grid-search on lambda values only
     R> cv_fit3 <- cv_capnet(X, y, gamma, L, 
     +    lambda = exp(seq(1, -5, length.out = 50)), alpha = 0.5)
 \end{Code}
@@ -448,28 +397,18 @@ As in \code{cv.glmnet()}, warm starts reduce the cost of fitting successive $\la
     R> plot(cv_fit1, alpha = 1)
 \end{Code}
 
-The package also provides diagnostic tools for examining fitted \pkg{capnet} models. The function \code{capnet\_violations()} identifies where realized feature contributions exceed the specified contribution caps. Given a fitted \pkg{capnet} model, it computes the excess contribution for each feature over the evaluation data. If no new evaluation matrix is supplied, the function uses the same evaluation data that were used when fitting the model. The output includes the row and column indices of all cap violations together with the matrix of excess contributions. The corresponding \code{print()} method displays this excess matrix in sparse form.
+The package also provides diagnostic tools for examining fitted \pkg{capnet} models. The function \code{capnet\_violations()} identifies where realized feature contributions exceed the specified contribution caps. Given a fitted \pkg{capnet} model, it computes the excess contribution for each feature over the evaluation data. If no new evaluation matrix is supplied, the function uses the same evaluation data that were used when fitting the model. The output includes the row and column indices of all cap violations together with the matrix of excess contributions. The corresponding \code{print()} method displays this excess matrix in sparse form. The following example compares the default evaluation rows with an explicitly supplied subset.
 
 \begin{CodeChunk}
 \begin{CodeInput}
     R> fit <- capnet(X, y, L, alpha = alpha, lambda = lambda, gamma = 0)
     
-    # Default uses the evaluation set of the original fit
     R> violations1 <- capnet_violations(fit)
 
-    # User can specify a new evaluation matrix
     R> violations2 <- capnet_violations(fit, z = tail(Z))
     R> print(violations2)
 \end{CodeInput}
-\begin{CodeOutput}
-          X1      X2 X3 X4 X5     X6    X7 X8 X9    X10
-    [15,]  .       .  .  .  . 0.3671     .  .  .      .
-    [16,]  . 0.02864  .  .  .      .     .  .  .      .
-    [17,]  .       .  .  .  .      . 0.229  .  .      .
-    [18,]  .       .  .  .  .      .     .  .  . 0.4176
-    [19,]  .       .  .  .  .      .     .  .  .      .
-    [20,]  .       .  .  .  .      .     .  .  .      .
-\end{CodeOutput}
+\VerbatimInput{examples/violations.txt}
 \end{CodeChunk}
 
 The function \code{plot\_redistribution()} compares two fitted \pkg{capnet} models in terms of both their coefficients and their average feature contributions over the evaluation data. It supports two display modes: side-by-side bar charts showing the raw values for each model, and difference plots showing how coefficients and contributions change from one model to the other. Figure~\ref{fig:redistribute} shows a side-by-side comparison between an uncapped and a capped model fitted on the simulated dataset.
@@ -482,7 +421,7 @@ The function \code{plot\_redistribution()} compares two fitted \pkg{capnet} mode
     \begin{subfigure}{0.49\textwidth}
         \includegraphics[width=\textwidth]{figs/contrib_redistribute.png}
     \end{subfigure}
-    \caption{Comparison of coefficient values (left panel) and signed average feature contributions (right panel) between uncapped and capped \pkg{capnet} models fitted on the simulated dataset. Results are generated using \code{plot\_redistribution()} applied to two fits with different contribution penalties. The clearest differences in the displayed draw involve $X6$ and $X9$; other coefficients and mean contributions change less or remain near zero.}
+    \caption{Comparison of coefficient values (left panel) and signed average feature contributions (right panel) between uncapped and capped \pkg{capnet} models fitted on the simulated dataset. Results are generated using \code{plot\_redistribution()} applied to two fits with different contribution penalties.}
     \label{fig:redistribute}
 \end{figure}
 
@@ -493,14 +432,12 @@ The function \code{plot\_redistribution()} compares two fitted \pkg{capnet} mode
     R> fit2 <- capnet(X, y, L, z = z_small, alpha = alpha, 
     +    lambda = lambda, gamma = 10)
 
-    # Side-by-side bars of coefficients and contributions
     R> plot_redistribution(fit1, fit2, plot = "raw")
 
-    # Changes in coefficients and contributions
     R> plot_redistribution(fit1, fit2, plot = "delta")
 \end{Code}
 
-\subsection{Extensions to Other GLM Families}\label{sec:software-families}
+\subsection{Extensions to other GLM families}\label{sec:software-families}
 
 Every function illustrated above extends unchanged to the logistic, Poisson, and Gamma regression cases via the \code{family} argument; only the interpretation of contributions changes, as discussed in Section~\ref{sec:framework}. The \code{simulate\_capnet\_data()} function generates an appropriately scaled response for any of the four supported families, rescaling the linear predictor's slope to unit standard deviation and adding a data-generating intercept so that the response lands in a numerically sensible range regardless of \code{p} or the coefficient range.
 
@@ -517,20 +454,7 @@ Every function illustrated above extends unchanged to the logistic, Poisson, and
 \begin{CodeInput}
     R> coef(fit_pois)
 \end{CodeInput}
-\begin{CodeOutput}
-                    beta
-    (Intercept)  2.387185
-    X1           0.177451
-    X2           0.272723
-    X3          -0.069825
-    X4           0.007511
-    X5           0.002165
-    X6           0.430128
-    X7           0.184053
-    X8          -0.020110
-    X9          -0.448700
-    X10         -0.596150
-\end{CodeOutput}
+\VerbatimInput{examples/poisson-coefficients.txt}
 \end{CodeChunk}
 
 For the Poisson fit, \code{predict(fit\_pois, newdata = Z, type = "response")} returns predictions on the count scale. Contribution ceilings apply to each feature's log-mean contribution, as described in Section~\ref{sec:framework}. Logistic and Gamma models use the same interface with the corresponding \code{family} argument:
@@ -550,11 +474,11 @@ For the Poisson fit, \code{predict(fit\_pois, newdata = Z, type = "response")} r
 
 \section{Applications}\label{sec:examples}
 
-\subsection{Quantitative Finance}\label{sec:examples-finance}
+\subsection{Quantitative finance}\label{sec:examples-finance}
 
 In market timing, return forecasts are often mapped into equity positions. A forecast dominated by one extreme feature can therefore make both the position's direction and its size depend heavily on that signal. If the feature is noisy or transient, a large forecast change can translate into a fragile decision. Portfolio managers commonly use position limits, exposure caps, and risk budgets to control such outcomes after the forecast is formed. Contribution penalties express a related preference within the forecasting model itself: they discourage one input from accounting for an unusually large part of the linear predictor while the coefficients are estimated. They complement downstream portfolio controls, but do not replace them or guarantee lower investment losses. The analysis below evaluates forecast accuracy and feature contributions rather than the performance of a specified trading strategy.
 
-To illustrate the empirical performance of \pkg{capnet}, we use data from the \href{https://www.kaggle.com/competitions/hull-tactical-market-prediction}{Hull Tactical Market Prediction Kaggle competition}. This dataset contains daily observations combining publicly available market data with proprietary features designed to predict excess returns of the S\&P 500. Following the variable selection of the competition’s baseline model, we construct a backtesting pipeline to evaluate alternative approaches to imposing contribution caps within a linear modeling framework. For reproducibility, a copy of this dataset is bundled with the package as \code{inst/extdata/data.csv}, and the full backtesting pipeline used in this section is provided in \path{vignettes/paper/example_elan.Rmd}.
+To illustrate the empirical performance of \pkg{capnet}, we use data from the \href{https://www.kaggle.com/competitions/hull-tactical-market-prediction}{Hull Tactical Market Prediction Kaggle competition}. This dataset contains daily observations combining publicly available market data with proprietary features designed to predict excess returns of the S\&P 500. Following the variable selection of the competition’s baseline model, we construct a backtesting pipeline to evaluate alternative approaches to imposing contribution caps within a linear modeling framework. Hull Tactical provided a data release for the finance application. The code for the finance backtest is described in Section~\ref{sec:reproducibility}.
 
 \begin{table}[ht]
 \centering
@@ -624,11 +548,11 @@ Table~\ref{tab:runtime} reports the median and range of three serial runs of the
     \label{tab:runtime}
 \end{table}
 
-\subsection{Web Traffic}\label{sec:examples-web}
+\subsection{Web traffic}\label{sec:examples-web}
 
 The second application forecasts aggregate web traffic from article-level pageview series. Pageviews can change abruptly after a news event, a viral post, or a shift in public interest. Such episodes create extreme predictor values that may be poorly represented in a rolling training window. In a Poisson log-link model, an individual contribution enters the log-mean: adding a contribution of $c$ multiplies the conditional mean by $e^c$ if all other terms are held fixed. A large positive contribution can therefore amplify a predicted count substantially, and even a coefficient that appears modest on ordinary days can matter greatly on a high-traffic day.
 
-To illustrate this, we use daily English Wikipedia pageviews (January 1, 2022 through December 31, 2024) for 30 widely-read articles spanning major technology companies, artificial-intelligence and cryptocurrency topics, and prominent public figures, obtained from the public Wikimedia Pageviews REST API. The response is next-day total pageviews summed across all 30 articles; the covariates are each article's own pageviews (in thousands of views) on the current day. Table~\ref{tab:wiki_variable} reports summary statistics for a representative subset of the covariate panel. Several articles exhibit large positive sample excess kurtosis. In particular, \code{Microsoft} and \code{YouTube} have much larger values than the finance covariates in Table~\ref{tab:variable}. The processed panel is bundled as \path{inst/extdata/wiki_traffic.csv}. The reproducible backtest is in \path{vignettes/paper/example_wiki.Rmd}.
+To illustrate this, we use daily English Wikipedia pageviews (January 1, 2022 through December 31, 2024) for 30 widely-read articles spanning major technology companies, artificial-intelligence and cryptocurrency topics, and prominent public figures, obtained from the public Wikimedia Pageviews REST API. The response is next-day total pageviews summed across all 30 articles; the covariates are each article's own pageviews (in thousands of views) on the current day. Table~\ref{tab:wiki_variable} reports summary statistics for a representative subset of the covariate panel. Several articles exhibit large positive sample excess kurtosis. In particular, \code{Microsoft} and \code{YouTube} have much larger values than the finance covariates in Table~\ref{tab:variable}. The processed panel and backtest code are included in the replication materials (Section~\ref{sec:reproducibility}).
 
 \begin{table}[ht]
 \centering
@@ -637,7 +561,7 @@ To illustrate this, we use daily English Wikipedia pageviews (January 1, 2022 th
 \label{tab:wiki_variable}
 \end{table}
 
-We use the Poisson log-link loss as a working objective for the conditional mean, without claiming a calibrated Poisson predictive distribution. Models use a rolling one-year training window refit monthly. Evaluation covariates run from January 1, 2023 through December 30, 2024, with next-day targets through December 31, 2024. We set \code{lambda = 0} to isolate contribution regularization; $\alpha$ then has no effect. Ceilings are three times the absolute slopes from separate univariate Poisson regressions fitted on the training data, following the supplied vignette. We retain \code{walk = 5} for computational efficiency, treating five consecutive daily rows as a week-like conditional batch. Slices restart each month, include weekends, and may end with fewer than five rows. All covariates in a slice enter its contribution penalty jointly, while responses remain excluded. This is a conditional comparison given the batch covariates; it is neither a weekly aggregate target nor a five-day-ahead forecast issued with only information available on the first day. Daily next-day errors are still used for scoring. Ceiling calibration remains a scale-dependent heuristic.
+We use the Poisson log-link loss as a working objective for the conditional mean, without claiming a calibrated Poisson predictive distribution. Models use a rolling one-year training window refit monthly. Evaluation covariates run from January 1, 2023 through December 30, 2024, with next-day targets through December 31, 2024. We set \code{lambda = 0} to isolate contribution regularization; $\alpha$ then has no effect. Ceilings are three times the absolute slopes from separate univariate Poisson regressions fitted on the training data. We retain \code{walk = 5} for computational efficiency, treating five consecutive daily rows as a week-like conditional batch. Slices restart each month, include weekends, and may end with fewer than five rows. All covariates in a slice enter its contribution penalty jointly, while responses remain excluded. This is a conditional comparison given the batch covariates; it is neither a weekly aggregate target nor a five-day-ahead forecast issued with only information available on the first day. Daily next-day errors are still used for scoring. Ceiling calibration remains a scale-dependent heuristic.
 
 As in the finance example, we compare uncapped, post-fit capped, and walk-forward fits over a grid of $\gamma$ values. Table~\ref{tab:wiki_result} reports out-of-sample $R^2$ using the squared-error score in Equation~\ref{eq:oos-r2}, rather than a deviance-based pseudo-$R^2$. Penalty strengths are not directly comparable across applications because the relative scales of the likelihood and contribution penalty differ.
 
@@ -648,7 +572,7 @@ As in the finance example, we compare uncapped, post-fit capped, and walk-forwar
     \label{tab:wiki_result}
 \end{table}
 
-The uncapped model produces an extreme forecast that drives its aggregate $R^2$ deeply negative. Because the score sums squared errors over the full evaluation period, a single sufficiently large error can dominate it; the extreme score does not mean that every uncapped forecast is poor. Post-fit capping reduces this error but still gives a negative pooled score. Among the reported specifications, contribution-penalized fits attain positive scores for $\gamma\geq1{,}000$, with the highest value at $\gamma=10{,}000$. The much smaller penalty strengths do not control the extreme error sufficiently in this experiment. The vignette selects the displayed specification retrospectively by maximizing the evaluation-period score over this grid. This illustrates sensitivity to penalty strength; it does not provide an independently validated choice for future data.
+The uncapped model produces an extreme forecast that drives its aggregate $R^2$ deeply negative. Because the score sums squared errors over the full evaluation period, a single sufficiently large error can dominate it; the extreme score does not mean that every uncapped forecast is poor. Post-fit capping reduces this error but still gives a negative pooled score. Among the reported specifications, contribution-penalized fits attain positive scores for $\gamma\geq1{,}000$, with the highest value at $\gamma=10{,}000$. The much smaller penalty strengths do not control the extreme error sufficiently in this experiment. We select the displayed specification retrospectively by maximizing the evaluation-period score over this grid. This illustrates sensitivity to penalty strength; it does not provide an independently validated choice for future data.
 
 \begin{figure}[h]
     \centering
@@ -668,16 +592,18 @@ Table~\ref{tab:wiki_contributions} examines March 14, 2023, the date of the larg
 
 As a check on sensitivity to the 2023 outlier, we also score the saved forecasts using only 2024 covariate dates. The 2024-only score is 0.569 for the displayed penalized fit, compared with 0.540 for the uncapped model and $-1.113$ for post-fit capping. The uncapped result is no longer dominated by the March 2023 event, while the displayed penalized fit still has a modestly higher score. This comparison recomputes the expanding benchmark within 2024; it does not refit the models or select a new penalty strength on 2024 data. It remains conditional on five-row covariate batches, and the full per-specification scores are exported alongside the full-period results.
 
-All numerical application tables and figures are generated from the saved experiment objects by \path{vignettes/paper/export_results.R}. Running \code{bash tools/reproduce\_paper.sh} from the repository root installs the current package source into an isolated library, executes the simulation and empirical experiments, saves session metadata and input/source checksums, and rebuilds the reports and manuscript. Numerical diagnostics record non-finite predictions, unsuccessful ordinary-fit stops, and any automatic reductions of the requested walk-forward penalty.
+\subsection{Reproducibility}\label{sec:reproducibility}
+
+The replication archive contains the data and code for the software examples, the 10-replication simulation, and both case studies. Its README gives the commands to regenerate the results and rebuild the manuscript, including how to reproduce the timing table from the recorded measurements.
 
 \clearpage
 \section{Conclusion}\label{sec:conclusion}
 
-This paper introduces \pkg{capnet}, an \proglang{R} package for fitting generalized linear models with contribution-capped regularization. The proposed framework extends classical penalized regression methods by directly constraining the realized contributions of covariates to the linear predictor. By shifting the focus of regularization from coefficients to feature-level influence, \pkg{capnet} addresses a class of modeling problems in which extreme covariate realizations can disproportionately affect predictions.
+The \pkg{capnet} package implements contribution penalties for generalized linear models in \proglang{R}. The framework extends classical penalized regression by penalizing large realized contributions of covariates to the linear predictor. By shifting the focus of regularization from coefficients to feature-level influence, \pkg{capnet} addresses a class of modeling problems in which extreme covariate realizations can disproportionately affect predictions.
 
 The contribution-cap formulation integrates naturally with generalized linear models and yields a convex optimization problem that can be efficiently solved using limited-memory quasi-Newton methods. The ability to specify an evaluation matrix distinct from the training data further enhances flexibility, allowing users to enforce stability not only in-sample but also in anticipated stress scenarios. The package provides a practical implementation of this framework, including tools for model fitting, cross-validation, sequential estimation, and diagnostic analysis, with an interface designed to be consistent with established workflows.
 
-Empirical results across two distinct domains---a Gaussian quantitative finance application and a Poisson web-traffic forecasting application---demonstrate that contribution-based regularization can improve predictive stability and performance in settings with heavy-tailed covariates. In particular, \pkg{capnet} reduces the dominance of individual covariates by redistributing predictive weight across features, leading to smoother out-of-sample performance and fewer extreme deviations. This benefit was most dramatic in the web-traffic application, where an uncapped model's forecast was occasionally dominated by a single viral covariate to catastrophic effect, but persisted even after removing that extreme scenario, indicating that the gains from \pkg{capnet} are not solely an artifact of avoiding rare events. Compared to post-hoc capping approaches, which enforce constraints after estimation, \pkg{capnet} incorporates these constraints directly into the optimization problem, resulting in a more coherent and effective trade-off between robustness and predictive accuracy.
+In the finance backtest, we compare fits using the same monthly training windows and illustrate how re-estimation redistributes contributions that post-fit clipping changes individually. In the web-traffic case study, a single large error accounts for much of the uncapped model's poor pooled score. The displayed penalized fit also scores higher than the uncapped fit on 2024 observations alone, although its penalty strength was chosen retrospectively over the full evaluation period. These comparisons illustrate how the package can be used to diagnose large contributions and examine predictive trade-offs for specified ceilings and evaluation covariates.
 
 Several limitations and directions for future research remain. The selection of contribution caps requires domain knowledge or heuristic procedures. Developing principled, data-driven approaches for tuning these parameters is an important area for further work. In addition, while the current implementation scales well to moderate evaluation sets, extending the framework to very large or streaming evaluation matrices may require additional computational strategies. Finally, further exploration of the relationship between contribution-based regularization and other robustness frameworks, such as distributionally robust optimization, may yield useful theoretical and practical insights.
 

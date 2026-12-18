@@ -2,11 +2,22 @@
 
 Run `bash tools/reproduce_paper.sh` from the repository root. It installs the
 checkout into an isolated temporary R library, sets requested BLAS/OpenMP thread
-limits to one, runs the experiments, regenerates the manuscript tables and
-application figures, renders the three experiment reports, and rebuilds
-`manuscript/main.pdf`. It requires R and the package's suggested vignette
-packages, Pandoc, and a LaTeX installation. Dependencies are not downloaded by
-the script.
+limits to one, runs the experiments, regenerates the manuscript tables,
+application figures and Section 4 walkthrough, renders the three experiment
+reports, and rebuilds
+`manuscript/main.pdf`. Install the package dependencies in `DESCRIPTION` and
+the analysis packages `dplyr`, `tidyr`, `lubridate`, and `glmnet` before
+running the script. Report and manuscript rendering also requires `knitr`,
+`rmarkdown`, Pandoc, pdfLaTeX, and `latexmk`.
+
+Run `bash tools/reproduce_paper.sh simulation` to reproduce Tables 1 and 2
+independently of the empirical applications. This runs the paper's 10 paired
+replications, exports both scenario summaries and the table fragments, and
+checks the saved simulation. It requires the R dependencies and skips report
+rendering and manuscript compilation. The simulation seeds are `20261112 + r`
+for data generation and `100000 + r` for cross-validation folds, where `r`
+runs from 1 to 10. On Unix, set `PAPER_WORKERS=1` to run serially or set a
+larger worker count to run replications in parallel.
 
 The source of each experiment is in `vignettes/paper/experiments.R` and
 `vignettes/paper/simulation.R`; the reports are `example_simulation.Rmd`,
@@ -43,9 +54,18 @@ experiments have finished; the all-task runner does this sequentially.
 - `*-session.txt`: R/package versions, platform, requested thread settings,
   run completion time, and input/source MD5 hashes.
 
-`export_results.R` generates the LaTeX tabular fragments in `manuscript/tables`
-and the four application figures in `manuscript/figs`. The manuscript includes
-those fragments directly, avoiding manual copies of numerical results.
+The exporters generate the LaTeX fragments in `manuscript/tables` and the
+three application figures in `manuscript/figs`. The manuscript includes the
+generated table fragments directly. Run
+`PAPER_REPLAY_RUNTIME=1 bash tools/reproduce_paper.sh` to refit the models and
+regenerate the manuscript with its original timing measurements. A fresh
+timing run measures the local machine and produces machine-dependent elapsed
+times. The original timing run used R 4.4.2 on Intel macOS 15.4.1 with the
+thread limits recorded in `runtime-session.txt`.
+
+`Rscript tools/run_paper_examples.R` regenerates the Section 4 printed output
+and plots from its displayed code, including the random seed. It requires the
+paper version of `capnet` to be installed.
 
 ## Interpretation
 
